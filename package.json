@@ -4,6 +4,14 @@
   "private": true,
   "description": "Restore old photos for free. Runs in your browser. Your photos never leave your device.",
   "license": "MIT",
+  "homepage": "https://kintsugi.realsabbir.dev",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/sabbir-being/kintsugi.git"
+  },
+  "bugs": {
+    "url": "https://github.com/sabbir-being/kintsugi/issues"
+  },
   "type": "module",
   "scripts": {
     "dev": "node scripts/copy-ort.mjs && vite",
