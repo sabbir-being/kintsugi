@@ -75,7 +75,8 @@ for (const p of photos) {
     fixFaces: true,
     repair,
     onProgress: (pr) => {
-      if (pr.done === 0) stageStart[pr.stage] = performance.now();
+      // A stage can report done 0 more than once (crack repair: finding, then filling), so keep the first start.
+      if (pr.done === 0 && !(pr.stage in stageStart)) stageStart[pr.stage] = performance.now();
       if (pr.done === pr.total) stageTime[pr.stage] = performance.now() - (stageStart[pr.stage] ?? performance.now());
     },
   });
