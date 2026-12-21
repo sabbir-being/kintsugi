@@ -1,0 +1,13 @@
+// Kintsugi on Cloudflare Workers: a static site (dist) with no server code.
+// The models come from R2 (models.realsabbir.dev), set by VITE_ASSET_BASE at build time.
+// Headers for every page (COOP/COEP, needed for multi-threaded AI) are in public/_headers.
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "kintsugi",
+  "compatibility_date": "2026-12-01",
+  "assets": {
+    "directory": "./dist",
+    "not_found_handling": "single-page-application"
+  },
+  "routes": [{ "pattern": "kintsugi.realsabbir.dev", "custom_domain": true }]
+}

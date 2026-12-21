@@ -6,3 +6,4 @@ public/ort/
 bench-out/
 __pycache__/
 *.log
+.wrangler/

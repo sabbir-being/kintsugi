@@ -130,7 +130,8 @@ The app is a static site, but its model files (about 750 MB) and the 29 MB runti
    VITE_ASSET_BASE=https://models.example.com/v1/ npm run build
    ```
    The build leaves the model and runtime files out of `dist`. Without `VITE_ASSET_BASE`, the site serves them itself, as in `npm run dev`.
-5. **Send two headers** with every page, so the AI can use several threads: `Cross-Origin-Opener-Policy: same-origin` and `Cross-Origin-Embedder-Policy: require-corp` (already in `public/_headers` for Cloudflare Pages).
+5. **Send two headers** with every page, so the AI can use several threads: `Cross-Origin-Opener-Policy: same-origin` and `Cross-Origin-Embedder-Policy: require-corp` (already in `public/_headers`, which Cloudflare reads).
+6. **On Cloudflare Workers** (`wrangler.jsonc`, change its `name` and `routes` to your own): `npx wrangler deploy` after the build. Or let GitHub do it on every push to `main` with [`.github/workflows/deploy.yml`](.github/workflows/deploy.yml): add the secret `CLOUDFLARE_API_TOKEN` and the variables `CLOUDFLARE_ACCOUNT_ID`, `ASSET_BASE` (the address from step 4) and `SITE_URL` to the repo. After deploying, it runs [`scripts/check-live.sh`](scripts/check-live.sh) to check the page, its headers and the model host.
 
 The browser downloads each file once and keeps it, so the app works offline afterwards. Files are uploaded with a one-year cache time: when a model changes, upload under a new folder (`v2`) and point `VITE_ASSET_BASE` at it.
 
