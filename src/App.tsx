@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { GitHubIcon, HomeSections, REPO_URL } from './components/HomeSections';
 import { Logo } from './components/Logo';
+import { SampleCompare } from './components/SampleCompare';
 import { SeamCompare } from './components/SeamCompare';
 import { MODELS } from './lib/models';
 import type { ModelName } from './lib/runner';
@@ -170,10 +172,22 @@ export default function App() {
       const long = Math.max(p.data.width, p.data.height);
       setScale(long <= 1400 ? 2 : 1);
       setPhase('loaded');
+      // The home page is long; start the workspace at the top.
+      window.scrollTo({ top: 0 });
     } catch {
       setError('This photo couldn’t be opened. Try saving it as a JPG first.');
     }
   }, []);
+
+  // A public domain photo (Wikimedia Commons) for visitors without an old photo to hand.
+  const trySample = useCallback(async () => {
+    try {
+      const blob = await (await fetch('./samples/group-before.jpg')).blob();
+      await openFile(new File([blob], 'sample-group-photo.jpg', { type: 'image/jpeg' }));
+    } catch {
+      setError('The sample photo couldn’t be loaded. Check your connection and try again.');
+    }
+  }, [openFile]);
 
   useEffect(() => {
     const onPaste = (e: ClipboardEvent) => {
@@ -265,17 +279,25 @@ export default function App() {
           <Logo />
           <span className="wordmark">Kintsugi</span>
         </div>
-        <span className="privacy-pill">
-          <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="M12 2l8 4v6c0 5-3.5 9-8 10-4.5-1-8-5-8-10V6z" fill="none" stroke="currentColor" strokeWidth="2" /></svg>
-          Your photos never leave this device
-        </span>
+        <div className="top-right">
+          <span className="privacy-pill">
+            <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="M12 2l8 4v6c0 5-3.5 9-8 10-4.5-1-8-5-8-10V6z" fill="none" stroke="currentColor" strokeWidth="2" /></svg>
+            Your photos never leave this device
+          </span>
+          <a className="gh-link" href={REPO_URL} target="_blank" rel="noreferrer" aria-label="Kintsugi on GitHub">
+            <GitHubIcon size={18} />
+            <span>GitHub</span>
+          </a>
+        </div>
       </header>
 
       <main>
         {phase === 'empty' && (
+          <>
           <section className="hero">
+            <div className="hero-copy">
             <h1>Bring old photos back, gently.</h1>
-            <p className="lede">Sharpen faded faces, enlarge small prints and add colour to black and white photos. It's free, and everything happens in your browser.</p>
+            <p className="lede">Repair cracks and scratches, sharpen faded faces, enlarge small prints and add colour to black and white photos. It's free, and everything happens in your browser.</p>
             <div
               className={`drop ${dragOver ? 'over' : ''}`}
               onDragOver={(e) => {
@@ -294,14 +316,31 @@ export default function App() {
               onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && fileInput.current?.click()}
             >
               <div className="drop-inner">
-                <strong>Drop an old photo here</strong>
-                <span>or click to choose one. You can also paste it.</span>
+                <strong className="on-pointer">Drop an old photo here</strong>
+                <span className="on-pointer">or click to choose one. You can also paste it.</span>
+                <strong className="on-touch">Choose an old photo</strong>
+                <span className="on-touch">Tap to pick one from your phone.</span>
               </div>
             </div>
-            <div className="row center">
-              <button className="btn ghost" onClick={() => cameraInput.current?.click()}>Take a picture of a print</button>
+            <div className="row hero-actions">
+              <button className="btn ghost" onClick={() => cameraInput.current?.click()}>
+                <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3v11H4z M12 17a4 4 0 1 0 0-8 4 4 0 0 0 0 8z" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" /></svg>
+                Take a picture of a print
+              </button>
+              <button className="btn ghost" onClick={trySample}>
+                <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M4 5h16v14H4z M4 15l4-4 4 4 3-3 5 5" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" /></svg>
+                Try a sample photo
+              </button>
             </div>
+            {error && <p className="error" role="alert">{error}</p>}
+            </div>
+            <figure className="hero-sample">
+              <SampleCompare before="./samples/group-before.jpg" after="./samples/group-after.jpg" width={1200} height={836} alt="A badly flaked group photo" />
+              <figcaption>A badly flaked group photo, repaired with Kintsugi. Drag the seam. Photo: public domain, Wikimedia Commons.</figcaption>
+            </figure>
           </section>
+          <HomeSections />
+          </>
         )}
 
         {photo && phase !== 'empty' && (
@@ -453,8 +492,13 @@ export default function App() {
               </li>
             ))}
           </ul>
-          <p>The Kintsugi app is MIT licensed.</p>
+          <p>The Kintsugi app is MIT licensed. Code from other projects, libraries and fonts are listed in <a href={`${REPO_URL}/blob/main/THIRD_PARTY_NOTICES.md`} target="_blank" rel="noreferrer">THIRD_PARTY_NOTICES.md</a>.</p>
         </details>
+        <p className="credit">
+          Made by <a href="https://realsabbir.dev" target="_blank" rel="noreferrer">Md. Sabbir Howlader</a>
+          <span aria-hidden="true"> · </span>
+          <a href={REPO_URL} target="_blank" rel="noreferrer">Source on GitHub</a>
+        </p>
       </footer>
     </div>
   );
