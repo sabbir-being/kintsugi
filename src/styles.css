@@ -237,3 +237,11 @@ select { background: var(--bg-3); color: var(--text); border: 1px solid var(--li
 .on-touch { display: none; }
 @media (hover: none) and (pointer: coarse) { .on-touch { display: inline; } strong.on-touch { display: block; } .on-pointer { display: none; } }
 @media (max-width: 560px) { .privacy-pill { display: none; } .top { flex-wrap: nowrap; } }
+
+.crash-note {
+  display: flex; gap: 14px; align-items: flex-start; justify-content: space-between; margin: -10px 0 22px; padding: 14px 16px;
+  border-radius: 12px; border: 1px solid rgba(224, 138, 107, 0.45); background: rgba(224, 138, 107, 0.08); text-align: left;
+}
+.crash-note p { margin: 0; color: var(--text-2); font-size: 14px; }
+.crash-note strong { color: var(--text); }
+.crash-note .btn.link { padding: 0; flex: none; }

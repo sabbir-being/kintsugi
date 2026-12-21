@@ -31,6 +31,9 @@ interface Result {
   coloured: boolean;
 }
 
+/** Where the step of an unfinished job is kept, to explain a reload (see lastCrash). */
+const CRUMB = 'kintsugi-last-step';
+
 function mb(bytes: number) {
   return `${Math.round(bytes / 1e6)} MB`;
 }
@@ -88,6 +91,38 @@ export default function App() {
   const [status, setStatus] = useState('');
   const [progress, setProgress] = useState<number | null>(null);
   const [error, setError] = useState('');
+  // If the page reloads in the middle of a job (on a phone that usually means the browser ran out
+  // of memory), say where it stopped, so the visitor knows what happened and can tell us.
+  const [lastCrash, setLastCrash] = useState<string | null>(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem(CRUMB) ?? 'null') as { step: string; at: number } | null;
+      localStorage.removeItem(CRUMB);
+      return saved && Date.now() - saved.at < 30 * 60 * 1000 ? saved.step : null;
+    } catch {
+      return null;
+    }
+  });
+  const lastCrumb = useRef('');
+  const setStep = (text: string) => {
+    setStatus(text);
+    // Save the step without its changing numbers, so a download doesn't write on every chunk.
+    const key = text.replace(/[\d.]+/g, '#');
+    if (key === lastCrumb.current) return;
+    lastCrumb.current = key;
+    try {
+      localStorage.setItem(CRUMB, JSON.stringify({ step: text.replace(/, [\d.]+ MB of [\d.]+ MB/, ''), at: Date.now() }));
+    } catch {
+      /* private mode or storage full: nothing to remember */
+    }
+  };
+  const jobEnded = () => {
+    lastCrumb.current = '';
+    try {
+      localStorage.removeItem(CRUMB);
+    } catch {
+      /* ignore */
+    }
+  };
   const [ask, setAsk] = useState<{ models: ModelName[]; then: () => void } | null>(null);
   const [dragOver, setDragOver] = useState(false);
   const [format, setFormat] = useState<'jpeg' | 'png'>('jpeg');
@@ -128,29 +163,30 @@ export default function App() {
         if (!m.available.includes('scratch') || !m.available.includes('migan')) setRepair(false);
         break;
       case 'download':
-        setStatus(`Downloading ${MODELS[m.model].label}, ${mb(m.loaded)} of ${mb(m.total)}. This happens only once.`);
+        setStep(`Downloading ${MODELS[m.model].label}, ${mb(m.loaded)} of ${mb(m.total)}. This happens only once.`);
         setProgress(m.loaded / m.total);
         if (m.loaded >= m.total) setCached((c) => new Set(c).add(m.model));
         break;
       case 'status':
-        setStatus(m.text);
+        setStep(m.text);
         setProgress(null);
         break;
       case 'progress': {
         if (m.stage === 'damage') {
-          setStatus(m.total === 0 ? 'Looking for cracks and scratches' : `Repairing cracks and scratches, part ${Math.min(m.done + 1, m.total)} of ${m.total}`);
+          setStep(m.total === 0 ? 'Looking for cracks and scratches' : `Repairing cracks and scratches, part ${Math.min(m.done + 1, m.total)} of ${m.total}`);
         } else if (m.stage === 'enlarge') {
           const left = m.done > 0 ? ((m.elapsedMs / m.done) * (m.total - m.done)) / 1000 : null;
-          setStatus(`Enlarging the photo${left != null ? `, ${seconds(left)} left` : ''}`);
+          setStep(`Enlarging the photo${left != null ? `, ${seconds(left)} left` : ''}`);
         } else if (m.stage === 'faces') {
-          setStatus(m.total === 0 ? 'Looking for faces' : `Restoring face ${Math.min(m.done + 1, m.total)} of ${m.total}`);
+          setStep(m.total === 0 ? 'Looking for faces' : `Restoring face ${Math.min(m.done + 1, m.total)} of ${m.total}`);
         } else {
-          setStatus('Adding colour');
+          setStep('Adding colour');
         }
         setProgress(m.total ? m.done / m.total : null);
         break;
       }
       case 'restored':
+        jobEnded();
         setResult({ base: m.base, restored: m.restored, faces: m.faces, repaired: m.repaired, ms: m.ms, coloured: false });
         setPhase('done');
         setStatus('');
@@ -158,6 +194,7 @@ export default function App() {
         freeMemory();
         break;
       case 'coloured':
+        jobEnded();
         setResult((r) => (r ? { ...r, base: m.base, restored: m.restored, coloured: true } : r));
         setPhase('done');
         setStatus('');
@@ -165,6 +202,7 @@ export default function App() {
         freeMemory();
         break;
       case 'error':
+        jobEnded();
         setError(m.message);
         setPhase((p) => (p === 'working' ? (hasResult.current ? 'done' : 'loaded') : p));
         setStatus('');
@@ -195,7 +233,8 @@ export default function App() {
       setPhoto(p);
       setResult(null);
       const long = Math.max(p.data.width, p.data.height);
-      setScale(long <= 1400 ? 2 : 1);
+      // Enlarging is the heaviest step for memory; phones start with it off (it can still be turned on).
+      setScale(long <= 1400 && !lowMemory.current ? 2 : 1);
       setPhase('loaded');
       // The home page is long; start the workspace at the top.
       window.scrollTo({ top: 0 });
@@ -253,7 +292,7 @@ export default function App() {
     withModels(needed, () => {
       setError('');
       setPhase('working');
-      setStatus('Starting');
+      setStep('Starting');
       const copy = new ImageData(new Uint8ClampedArray(photo.data.data), photo.data.width, photo.data.height);
       send({ type: 'restore', image: copy, scale, fixFaces, repair: repair && canRepair }, [copy.data.buffer]);
     });
@@ -264,7 +303,7 @@ export default function App() {
     withModels(['ddcolor'], () => {
       setError('');
       setPhase('working');
-      setStatus('Adding colour');
+      setStep('Adding colour');
       const base = new ImageData(new Uint8ClampedArray(result.base.data), result.base.width, result.base.height);
       const restored = new ImageData(new Uint8ClampedArray(result.restored.data), result.restored.width, result.restored.height);
       send({ type: 'colour', base, restored }, [base.data.buffer, restored.data.buffer]);
@@ -323,6 +362,15 @@ export default function App() {
             <div className="hero-copy">
             <h1>Bring old photos back, gently.</h1>
             <p className="lede">Repair cracks and scratches, sharpen faded faces, enlarge small prints and add colour to black and white photos. It's free, and everything happens in your browser.</p>
+            {lastCrash && (
+              <div className="crash-note" role="status">
+                <p>
+                  <strong>The page reloaded last time</strong> while it was at: “{lastCrash}”. On a phone this usually means the browser ran out of
+                  memory. Try again with Enlarge off, or with a smaller photo.
+                </p>
+                <button className="btn link" onClick={() => setLastCrash(null)}>Dismiss</button>
+              </div>
+            )}
             <div
               className={`drop ${dragOver ? 'over' : ''}`}
               onDragOver={(e) => {

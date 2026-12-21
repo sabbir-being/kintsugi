@@ -24,7 +24,11 @@ const LOW_MEMORY =
   (navigator.maxTouchPoints > 1 && /Macintosh/.test(navigator.userAgent));
 // Processor threads for the AI. On phones, leave two cores free so the rest of the phone stays responsive.
 const CORES = navigator.hardwareConcurrency || 4;
-ort.env.wasm.numThreads = !self.crossOriginIsolated ? 1 : LOW_MEMORY ? Math.max(1, Math.min(4, CORES - 2)) : Math.min(CORES, 8);
+// iPhone and iPad (iPadOS says it's a Mac): Safari closes a tab at a much lower memory level than
+// Android, and its multi-threaded WebAssembly and new WebGPU were where iPhones reloaded the page
+// right after the model download. They get the lightest setup: one thread, processor only.
+const IOS = /iPhone|iPad|iPod/i.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && /Macintosh/.test(navigator.userAgent));
+ort.env.wasm.numThreads = !self.crossOriginIsolated || IOS ? 1 : LOW_MEMORY ? Math.max(1, Math.min(4, CORES - 2)) : Math.min(CORES, 8);
 let backend: 'webgpu' | 'wasm' = 'wasm';
 const sessions = new Map<ModelName, Promise<ort.InferenceSession>>();
 
@@ -33,6 +37,7 @@ function post(msg: FromWorker, transfer: Transferable[] = []) {
 }
 
 async function detectBackend(): Promise<'webgpu' | 'wasm'> {
+  if (IOS) return 'wasm';
   try {
     const gpu = (navigator as Navigator & { gpu?: { requestAdapter(): Promise<unknown> } }).gpu;
     if (gpu && (await gpu.requestAdapter())) return 'webgpu';
