@@ -106,8 +106,8 @@ def load_torchscript_weights(path):
         for k, v in obj.__dict__.items():
             if k.startswith("_") or k == "training":
                 continue
-            if isinstance(v, np.ndarray):
-                weights[prefix + k] = v
+            if isinstance(v, (np.ndarray, np.generic)):  # np.generic: single-number tensors
+                weights[prefix + k] = np.asarray(v)
             elif isinstance(v, _Obj):
                 walk(v, prefix + k + ".")
 

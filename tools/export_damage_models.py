@@ -111,10 +111,25 @@ def export_gap_filler(traced_path, out_path):
     weights = load_torchscript_weights(traced_path)
     model = Generator(resolution=512)
     state = model.state_dict()
-    missing = [k for k in state if k not in weights]
-    if missing:
-        raise RuntimeError(f"MI-GAN weights are missing {len(missing)} entries, e.g. {missing[:3]}")
-    model.load_state_dict({k: torch.from_numpy(weights[k].copy()) for k in state})
+
+    # The traced file was made with a slightly older version of the network: its upsampler
+    # spreads pixels out with a fixed transposed convolution ("insert_zeros", weight
+    # [[1, 0], [0, 0]]), where the published code multiplies by a fixed pattern ("filter_const").
+    # Both do the same thing, so check the fixed weights and keep the code's own pattern.
+    pattern = np.array([[1, 0], [0, 0]], dtype=np.float32)
+    for k in [k for k in weights if ".insert_zeros." in k]:
+        if not np.array_equal(weights[k], np.broadcast_to(pattern, weights[k].shape)):
+            raise RuntimeError(f"Unexpected values in {k}")
+        del weights[k]
+    computed = [k for k in state if k.endswith(".filter_const")]
+
+    missing = [k for k in state if k not in weights and k not in computed]
+    extra = [k for k in weights if k not in state]
+    if missing or extra:
+        raise RuntimeError(f"MI-GAN weights don't match the network. Missing: {missing[:5]} Extra: {extra[:5]}")
+    loaded = {k: torch.from_numpy(weights[k].copy()).reshape(state[k].shape) for k in state if k not in computed}
+    loaded.update({k: state[k] for k in computed})
+    model.load_state_dict(loaded)
     model.eval()
     # Input: [mask - 0.5, photo * mask] where mask is 1 for good pixels and 0 for damage,
     # and the photo is scaled to -1..1. Output: the filled photo, -1..1.
