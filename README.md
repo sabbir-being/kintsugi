@@ -8,12 +8,12 @@ Kintsugi repairs cracks and scratches, sharpens faded faces, enlarges small prin
 
 It's named after the Japanese craft of mending broken pottery with gold, so the repair becomes part of the piece.
 
-> Status: first version (0.1). It works end to end, but it has only been speed-tested on a processor, not yet on phones or graphics chips.
+> Status: first version (0.1). It works end to end and has been timed on a processor and on a laptop graphics chip, but not yet on phones.
 
 ## What it does
 
 1. **Open a photo:** drag it in, choose a file, paste it, or take a picture of a printed photo with your phone camera.
-2. **Repair cracks (new, not tested yet):** finds cracks, scratches and tears and fills them in before anything else. You can turn it off.
+2. **Repair cracks:** finds cracks, scratches, creases and flaking and fills them in before anything else. It works best on light marks. Dark specks, dark scratches and torn-off corners are left as they are. You can turn it off.
 3. **Restore:** finds every face and rebuilds it with GFPGAN, then (optionally) enlarges the whole photo 2× or 4× with Real-ESRGAN.
 4. **Compare:** drag the gold seam across the photo to see before and after. A face strength slider blends the AI face with the original, so a grandparent's face doesn't drift into someone else's.
 5. **Add colour:** one button colourises black and white photos with DDColor. Only the colour comes from the AI. Every bit of detail comes from your photo.
@@ -37,13 +37,26 @@ Use Chrome or Edge for the fastest results. They can use your graphics chip thro
 
 ## Speed
 
-Measured with `npm run bench` on a 4-core cloud computer, using only its processor through WebAssembly, the slowest path the app has. Graphics chips should be much faster, but that's not tested yet.
+On a laptop graphics chip (Intel Iris Xe) in the browser, after the models have downloaded:
+
+| Step | Time |
+| --- | --- |
+| Find cracks | 3 to 11 seconds, depending on the photo's size (it looks at up to 1024 px) |
+| Fill cracks | 0.5 to 0.7 seconds for each 512 × 512 part that has damage |
+| Fix one face | 2 to 2.5 seconds |
+| Enlarge 2× or 4× | about 19 seconds per megapixel of the original photo |
+
+For example, a cracked 655 × 793 portrait took 22 seconds in all (cracks, one face, enlarged 2×), and a heavily damaged 1920 × 1338 group photo took 41 seconds (cracks in 15 parts, nine faces, not enlarged).
+
+On a processor only, through WebAssembly (the slowest path the app has), measured with `npm run bench` on a 4-core cloud computer:
 
 | Step | 4 threads | 1 thread (like an older phone) |
 | --- | --- | --- |
 | Fix one face | about 4 seconds | about 15 seconds |
 | Add colour | 6 to 10 seconds | about 22 seconds |
 | Enlarge 2× or 4× | 27 to 39 seconds per megapixel of the original photo | not measured |
+
+On a desktop processor, finding cracks in a photo 1024 px or larger took 7 to 11 seconds, and filling took about half a second per part.
 
 The first time each model is used, the browser downloads it once and keeps it:
 
@@ -57,8 +70,6 @@ The first time each model is used, the browser downloads it once and keeps it:
 | Colouriser | 491 MB |
 
 The app asks before any big download.
-
-Crack repair hasn't been timed yet.
 
 ## How it works
 
@@ -110,6 +121,7 @@ The app is a static site. Two things to know before putting it online:
 - Speed test on a laptop without a graphics card, a mid-range Android phone and an iPhone
 - Restoring a whole folder at once
 - Smaller, compressed models for phones on mobile data
+- Crack repair that also finds dark specks and dark scratches, and fills torn-off corners
 
 ## A note on faces
 
