@@ -18,6 +18,12 @@ const RUNTIME_FILE = 'ort-wasm-simd-threaded.asyncify.wasm';
 ort.env.wasm.numThreads = self.crossOriginIsolated ? Math.min(navigator.hardwareConcurrency || 4, 8) : 1;
 
 const CACHE = 'kintsugi-models-v1';
+// Phones and small machines: run the heavy steps in a way that needs less memory. Chrome reports
+// memory in GB (capped at 8); Safari doesn't, so a phone or tablet counts as low on memory too.
+const LOW_MEMORY =
+  ((navigator as Navigator & { deviceMemory?: number }).deviceMemory ?? 8) <= 4 ||
+  /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent) ||
+  (navigator.maxTouchPoints > 1 && /Macintosh/.test(navigator.userAgent));
 let backend: 'webgpu' | 'wasm' = 'wasm';
 const sessions = new Map<ModelName, Promise<ort.InferenceSession>>();
 
@@ -53,25 +59,31 @@ async function fetchOnce(url: string, bytesHint: number, missing: string, onProg
   if (hit) return new Uint8Array(await hit.arrayBuffer());
   const res = await fetch(url);
   if (!res.ok || !res.body || isPage(res)) throw new Error(missing);
-  const total = Number(res.headers.get('content-length')) || bytesHint;
-  const reader = res.body.getReader();
-  const chunks: Uint8Array[] = [];
+  const size = Number(res.headers.get('content-length'));
+  const total = size || bytesHint;
+  // Save the file to the cache straight from the network, and read one copy for ourselves into a
+  // buffer of the right size. Collecting pieces and joining them held each model in memory two or
+  // three times over, which phones couldn't afford.
+  const [toCache, toUs] = res.body.tee();
+  const saved = cache.put(url, new Response(toCache, { headers: { 'content-type': 'application/octet-stream' } }));
+  const reader = toUs.getReader();
+  let bytes = new Uint8Array(size || 0);
   let loaded = 0;
   for (;;) {
     const { done, value } = await reader.read();
     if (done) break;
-    chunks.push(value);
+    if (loaded + value.length > bytes.length) {
+      // No size from the server (or a wrong one): grow the buffer.
+      const bigger = new Uint8Array(Math.max(bytes.length * 2, loaded + value.length, bytesHint));
+      bigger.set(bytes.subarray(0, loaded));
+      bytes = bigger;
+    }
+    bytes.set(value, loaded);
     loaded += value.length;
     onProgress?.(loaded, total);
   }
-  const bytes = new Uint8Array(loaded);
-  let off = 0;
-  for (const c of chunks) {
-    bytes.set(c, off);
-    off += c.length;
-  }
-  await cache.put(url, new Response(bytes, { headers: { 'content-type': 'application/octet-stream' } }));
-  return bytes;
+  await saved;
+  return loaded === bytes.length ? bytes : bytes.slice(0, loaded);
 }
 
 /** A dev server answers a missing file with the app's own page, so check what came back. */
@@ -116,7 +128,9 @@ function getSession(name: ModelName): Promise<ort.InferenceSession> {
       post({ type: 'status', text: `Getting ${MODELS[name].label} ready` });
       // The face finder is tiny and runs fine on the processor everywhere.
       const providers = backend === 'webgpu' && name !== 'yunet' ? ['webgpu', 'wasm'] : ['wasm'];
-      return ort.InferenceSession.create(bytes, { executionProviders: providers, graphOptimizationLevel: 'all' });
+      // No graph optimization: it turns the half-size stored weights back into full-size copies at
+      // load time, which doubled memory (the face restorer: 1.3 GB instead of 0.8 GB) for no speed gain.
+      return ort.InferenceSession.create(bytes, { executionProviders: providers, graphOptimizationLevel: 'disabled' });
     })();
     s.catch(() => sessions.delete(name));
     sessions.set(name, s);
@@ -168,6 +182,7 @@ self.onmessage = async (e: MessageEvent<ToWorker>) => {
         scale: msg.scale,
         fixFaces: msg.fixFaces,
         repair: msg.repair,
+        lowMemory: LOW_MEMORY,
         onProgress: (p) => post({ type: 'progress', ...p, elapsedMs: performance.now() - start }),
       });
       const base = toImageData(res.base);

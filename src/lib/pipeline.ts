@@ -19,6 +19,8 @@ export interface RestoreOptions {
   /** Find cracks, scratches and tears and fill them in before anything else. */
   repair: boolean;
   fixFaces: boolean;
+  /** Use less memory at some cost in speed: phones kill a tab that uses too much. */
+  lowMemory?: boolean;
   onProgress?: (p: Progress) => void;
 }
 
@@ -42,7 +44,7 @@ export async function restorePhoto(runner: Runner, input: Img, opts: RestoreOpti
   let repaired = 0;
   if (opts.repair) {
     opts.onProgress?.({ stage: 'damage', done: 0, total: 0 });
-    const damage = await findDamage(runner, photo);
+    const damage = await findDamage(runner, photo, undefined, opts.lowMemory);
     if (hasDamage(damage)) {
       photo = await repairDamage(runner, photo, damage, (done, total) => opts.onProgress?.({ stage: 'damage', done, total }));
       repaired = damage.share;
