@@ -1,0 +1,33 @@
+{
+  "name": "kintsugi",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Restore old photos for free. Runs in your browser. Your photos never leave your device.",
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "dev": "node scripts/copy-ort.mjs && vite",
+    "build": "node scripts/copy-ort.mjs && tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "models": "bash scripts/fetch-models.sh",
+    "bench": "tsx scripts/bench.ts",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@fontsource-variable/fraunces": "^5.3.2",
+    "@fontsource-variable/manrope": "^5.3.2",
+    "onnxruntime-web": "1.31.1",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.1",
+    "sharp": "^0.34.0",
+    "tsx": "^4.23.16",
+    "typescript": "^6.0.3",
+    "vite": "^8.4.4"
+  }
+}

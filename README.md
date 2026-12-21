@@ -1,1 +1,107 @@
-# kintsugi
+<p align="center"><img src="public/icon.svg" width="88" alt="Kintsugi logo"></p>
+
+<h1 align="center">Kintsugi</h1>
+
+<p align="center"><b>Restore old photos for free. Runs in your browser. Your photos never leave your device.</b></p>
+
+Kintsugi sharpens faded faces, enlarges small prints and adds colour to black and white photos. The AI runs on your own device, inside the browser, so there's no upload, no account, no watermark and no weekly charge.
+
+It's named after the Japanese craft of mending broken pottery with gold, so the repair becomes part of the piece.
+
+> Status: first version (0.1). It works end to end, but it has only been speed-tested on a processor, not yet on phones or graphics chips.
+
+## What it does
+
+1. **Open a photo:** drag it in, choose a file, paste it, or take a picture of a printed photo with your phone camera.
+2. **Restore:** finds every face and rebuilds it with GFPGAN, then (optionally) enlarges the whole photo 2× or 4× with Real-ESRGAN.
+3. **Compare:** drag the gold seam across the photo to see before and after. A face strength slider blends the AI face with the original, so a grandparent's face doesn't drift into someone else's.
+4. **Add colour:** one button colourises black and white photos with DDColor. Only the colour comes from the AI. Every bit of detail comes from your photo.
+5. **Save:** download as JPG or PNG at full size. The file name ends in `-ai-restored`, and your original is never changed.
+
+## Run it on your computer
+
+You need [Node.js](https://nodejs.org) 20 or newer and Python 3.
+
+```bash
+npm install
+npm run models   # downloads about 1.5 GB once and builds the model files (about 670 MB) in public/models
+npm run dev      # then open http://localhost:5173
+```
+
+To try the production build: `npm run build && npm run preview`, then open http://localhost:4173.
+
+Use Chrome or Edge for the fastest results. They can use your graphics chip through WebGPU. Other browsers use the processor, which works but is slower.
+
+## Speed
+
+Measured with `npm run bench` on a 4-core cloud computer, using only its processor through WebAssembly, the slowest path the app has. Graphics chips should be much faster, but that's not tested yet.
+
+| Step | 4 threads | 1 thread (like an older phone) |
+| --- | --- | --- |
+| Fix one face | about 4 seconds | about 15 seconds |
+| Add colour | 6 to 10 seconds | about 22 seconds |
+| Enlarge 2× or 4× | 27 to 39 seconds per megapixel of the original photo | not measured |
+
+The first time each model is used, the browser downloads it once and keeps it:
+
+| Model | Download |
+| --- | --- |
+| Face finder | 0.2 MB |
+| Face restorer | 170 MB |
+| Enlarger | 5 MB |
+| Colouriser | 491 MB |
+
+The app asks before any big download.
+
+## How it works
+
+```
+photo ─► YuNet finds faces ─► each face is lined up to a 512×512 crop ─► GFPGAN rebuilds it
+      └► Real-ESRGAN enlarges the photo in tiles ─────────────────────────► face pasted back with a soft edge
+                                                                            └► DDColor adds colour (optional)
+```
+
+- **Interface:** React, TypeScript and Vite (`src/App.tsx`, `src/components`).
+- **AI:** [ONNX Runtime Web](https://onnxruntime.ai) runs the models in a background worker (`src/worker`), on WebGPU when the browser has it and on the processor otherwise. The page never freezes.
+- **Pipeline:** `src/lib/pipeline.ts`. It's plain TypeScript with no browser APIs, so the same code runs in the browser and in `scripts/bench.ts`.
+- **Models:** `scripts/fetch-models.sh` downloads them and checks their checksums. `tools/convert_models.py` stores the big models' weights at half size (they still run at full precision) and rebuilds Real-ESRGAN's model as ONNX without needing PyTorch.
+- **Offline:** models are kept in the browser's cache after the first download, and the app can be installed from the browser.
+
+## Test it on your own photos
+
+```bash
+npm run bench -- path/to/photo.jpg --scale 2 --colour --out bench-out
+```
+
+This runs the same pipeline on your processor and writes the base, restored and coloured versions to `bench-out`.
+
+## Models and licences
+
+The app's own code is MIT licensed. The models are downloaded separately and keep their own licences:
+
+| Job | Model | Licence |
+| --- | --- | --- |
+| Find faces | [YuNet](https://github.com/opencv/opencv_zoo/tree/main/models/face_detection_yunet) | MIT |
+| Restore faces | [GFPGAN v1.4](https://github.com/TencentARC/GFPGAN) | Apache 2.0, with parts under NVIDIA StyleGAN2 and DFDNet licences that don't allow commercial use |
+| Enlarge | [Real-ESRGAN general x4v3](https://github.com/xinntao/Real-ESRGAN) | BSD 3-Clause |
+| Colourise | [DDColor](https://github.com/piddnad/DDColor) | Apache 2.0 |
+
+GFPGAN, DDColor and YuNet are downloaded as ONNX files from the [FaceFusion assets](https://github.com/facefusion/facefusion-assets) releases. Real-ESRGAN comes from its own release.
+
+## Deploying
+
+The app is a static site. Two things to know before putting it online:
+
+- It needs the `Cross-Origin-Opener-Policy` and `Cross-Origin-Embedder-Policy` headers (already in `public/_headers` for Cloudflare Pages) so the AI can use several threads.
+- Cloudflare Pages allows files up to 25 MB, so the model files and the 29 MB runtime file in `public/ort` need to be served from somewhere else, such as Cloudflare R2.
+
+## Planned
+
+- Speed test on a laptop without a graphics card, a mid-range Android phone and an iPhone
+- Scratch and tear removal
+- Restoring a whole folder at once
+- Smaller, compressed models for phones on mobile data
+
+## A note on faces
+
+Face models guess missing detail, so a restored face is a close guess, not a record. Use the strength slider and the before and after view, and keep the original.
