@@ -38,7 +38,7 @@ async function fetchModel(name: ModelName): Promise<Uint8Array> {
   const hit = await cache.match(url);
   if (hit) return new Uint8Array(await hit.arrayBuffer());
   const res = await fetch(url);
-  if (!res.ok || !res.body) throw new Error(`Couldn't download ${info.label} (${res.status}).`);
+  if (!res.ok || !res.body || isPage(res)) throw new Error(`${info.label} isn't installed. Run npm run models, then reload.`);
   const total = Number(res.headers.get('content-length')) || info.bytes;
   const reader = res.body.getReader();
   const chunks: Uint8Array[] = [];
@@ -58,6 +58,21 @@ async function fetchModel(name: ModelName): Promise<Uint8Array> {
   }
   await cache.put(url, new Response(bytes, { headers: { 'content-type': 'application/octet-stream' } }));
   return bytes;
+}
+
+/** A dev server answers a missing file with the app's own page, so check what came back. */
+function isPage(res: Response): boolean {
+  return (res.headers.get('content-type') ?? '').includes('text/html');
+}
+
+/** Whether a model file is on the site, without downloading it. */
+async function isAvailable(name: ModelName): Promise<boolean> {
+  try {
+    const res = await fetch(`${ROOT}${MODELS[name].file}`, { method: 'HEAD' });
+    return res.ok && !isPage(res);
+  } catch {
+    return false;
+  }
 }
 
 function getSession(name: ModelName): Promise<ort.InferenceSession> {
@@ -108,20 +123,23 @@ self.onmessage = async (e: MessageEvent<ToWorker>) => {
       backend = await detectBackend();
       const cache = await caches.open(CACHE);
       const cached: ModelName[] = [];
+      const available: ModelName[] = [];
       for (const name of Object.keys(MODELS) as ModelName[]) {
         if (await cache.match(`${ROOT}${MODELS[name].file}`)) cached.push(name);
+        if (cached.includes(name) || (await isAvailable(name))) available.push(name);
       }
-      post({ type: 'ready', backend, cached, threads: ort.env.wasm.numThreads ?? 1 });
+      post({ type: 'ready', backend, cached, available, threads: ort.env.wasm.numThreads ?? 1 });
     } else if (msg.type === 'restore') {
       const start = performance.now();
       const res = await restorePhoto(runner, fromImageData(msg.image), {
         scale: msg.scale,
         fixFaces: msg.fixFaces,
+        repair: msg.repair,
         onProgress: (p) => post({ type: 'progress', ...p, elapsedMs: performance.now() - start }),
       });
       const base = toImageData(res.base);
       const restored = toImageData(res.restored);
-      post({ type: 'restored', base, restored, faces: res.faces.length, ms: performance.now() - start }, [base.data.buffer, restored.data.buffer]);
+      post({ type: 'restored', base, restored, faces: res.faces.length, repaired: res.repaired, ms: performance.now() - start }, [base.data.buffer, restored.data.buffer]);
     } else if (msg.type === 'colour') {
       const start = performance.now();
       post({ type: 'progress', stage: 'colour', done: 0, total: 1, elapsedMs: 0 });

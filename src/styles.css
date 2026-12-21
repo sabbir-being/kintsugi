@@ -156,3 +156,4 @@ select { background: var(--bg-3); color: var(--text); border: 1px solid var(--li
 .foot a { color: var(--text-2); }
 
 @media (prefers-reduced-motion: reduce) { .scan, .bar-fill.indeterminate { animation: none; } }
+.check:has(input:disabled) { opacity: 0.5; cursor: default; }

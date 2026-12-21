@@ -38,4 +38,18 @@ export const MODELS: Record<ModelName, ModelInfo> = {
     licence: 'Apache 2.0',
     source: 'https://github.com/piddnad/DDColor',
   },
+  scratch: {
+    file: 'models/scratch-detect.onnx',
+    bytes: 18_700_000,
+    label: 'Scratch finder (Bringing Old Photos Back to Life)',
+    licence: 'MIT',
+    source: 'https://github.com/microsoft/Bringing-Old-Photos-Back-to-Life',
+  },
+  migan: {
+    file: 'models/migan-512.onnx',
+    bytes: 14_200_000,
+    label: 'Gap filler (MI-GAN)',
+    licence: 'MIT',
+    source: 'https://github.com/Picsart-AI-Research/MI-GAN',
+  },
 };

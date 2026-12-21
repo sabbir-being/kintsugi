@@ -4,7 +4,7 @@
 
 <p align="center"><b>Restore old photos for free. Runs in your browser. Your photos never leave your device.</b></p>
 
-Kintsugi sharpens faded faces, enlarges small prints and adds colour to black and white photos. The AI runs on your own device, inside the browser, so there's no upload, no account, no watermark and no weekly charge.
+Kintsugi repairs cracks and scratches, sharpens faded faces, enlarges small prints and adds colour to black and white photos. The AI runs on your own device, inside the browser, so there's no upload, no account, no watermark and no weekly charge.
 
 It's named after the Japanese craft of mending broken pottery with gold, so the repair becomes part of the piece.
 
@@ -13,20 +13,23 @@ It's named after the Japanese craft of mending broken pottery with gold, so the 
 ## What it does
 
 1. **Open a photo:** drag it in, choose a file, paste it, or take a picture of a printed photo with your phone camera.
-2. **Restore:** finds every face and rebuilds it with GFPGAN, then (optionally) enlarges the whole photo 2× or 4× with Real-ESRGAN.
-3. **Compare:** drag the gold seam across the photo to see before and after. A face strength slider blends the AI face with the original, so a grandparent's face doesn't drift into someone else's.
-4. **Add colour:** one button colourises black and white photos with DDColor. Only the colour comes from the AI. Every bit of detail comes from your photo.
-5. **Save:** download as JPG or PNG at full size. The file name ends in `-ai-restored`, and your original is never changed.
+2. **Repair cracks (new, not tested yet):** finds cracks, scratches and tears and fills them in before anything else. You can turn it off.
+3. **Restore:** finds every face and rebuilds it with GFPGAN, then (optionally) enlarges the whole photo 2× or 4× with Real-ESRGAN.
+4. **Compare:** drag the gold seam across the photo to see before and after. A face strength slider blends the AI face with the original, so a grandparent's face doesn't drift into someone else's.
+5. **Add colour:** one button colourises black and white photos with DDColor. Only the colour comes from the AI. Every bit of detail comes from your photo.
+6. **Save:** download as JPG or PNG at full size. The file name ends in `-ai-restored`, and your original is never changed.
 
 ## Run it on your computer
 
-You need [Node.js](https://nodejs.org) 20 or newer and Python 3.
+You need [Node.js](https://nodejs.org) 20 or newer and Python 3. On Windows, run the model step from Git Bash. It finds `python3`, `python` or `py`, whichever you have.
 
 ```bash
 npm install
-npm run models   # downloads about 1.5 GB once and builds the model files (about 670 MB) in public/models
+npm run models   # downloads about 2.2 GB once and builds the model files in public/models
 npm run dev      # then open http://localhost:5173
 ```
+
+The crack repair models are converted with PyTorch, which `npm run models` installs (the CPU version, about 200 MB) if it's missing. If PyTorch can't be installed, crack repair is skipped and the rest of the app still works.
 
 To try the production build: `npm run build && npm run preview`, then open http://localhost:4173.
 
@@ -46,6 +49,8 @@ The first time each model is used, the browser downloads it once and keeps it:
 
 | Model | Download |
 | --- | --- |
+| Scratch finder | about 19 MB |
+| Gap filler | about 14 MB |
 | Face finder | 0.2 MB |
 | Face restorer | 170 MB |
 | Enlarger | 5 MB |
@@ -53,10 +58,13 @@ The first time each model is used, the browser downloads it once and keeps it:
 
 The app asks before any big download.
 
+Crack repair hasn't been timed yet.
+
 ## How it works
 
 ```
-photo ─► YuNet finds faces ─► each face is lined up to a 512×512 crop ─► GFPGAN rebuilds it
+photo ─► scratch finder marks cracks and tears ─► MI-GAN fills them, 512×512 at a time
+      ─► YuNet finds faces ─► each face is lined up to a 512×512 crop ─► GFPGAN rebuilds it
       └► Real-ESRGAN enlarges the photo in tiles ─────────────────────────► face pasted back with a soft edge
                                                                             └► DDColor adds colour (optional)
 ```
@@ -81,12 +89,14 @@ The app's own code is MIT licensed. The models are downloaded separately and kee
 
 | Job | Model | Licence |
 | --- | --- | --- |
+| Find cracks and scratches | [Bringing Old Photos Back to Life, scratch detection](https://github.com/microsoft/Bringing-Old-Photos-Back-to-Life) | MIT |
+| Fill cracks and tears | [MI-GAN 512](https://github.com/Picsart-AI-Research/MI-GAN) | MIT (code and weights) |
 | Find faces | [YuNet](https://github.com/opencv/opencv_zoo/tree/main/models/face_detection_yunet) | MIT |
 | Restore faces | [GFPGAN v1.4](https://github.com/TencentARC/GFPGAN) | Apache 2.0, with parts under NVIDIA StyleGAN2 and DFDNet licences that don't allow commercial use |
 | Enlarge | [Real-ESRGAN general x4v3](https://github.com/xinntao/Real-ESRGAN) | BSD 3-Clause |
 | Colourise | [DDColor](https://github.com/piddnad/DDColor) | Apache 2.0 |
 
-GFPGAN, DDColor and YuNet are downloaded as ONNX files from the [FaceFusion assets](https://github.com/facefusion/facefusion-assets) releases. Real-ESRGAN comes from its own release.
+GFPGAN, DDColor and YuNet are downloaded as ONNX files from the [FaceFusion assets](https://github.com/facefusion/facefusion-assets) releases. Real-ESRGAN comes from its own release. The scratch finder is read straight out of Microsoft's checkpoint release, without downloading the rest of it. MI-GAN's weights come from the [IOPaint model mirror](https://github.com/Sanster/models/releases/tag/migan), and `tools/export_damage_models.py` rebuilds both networks from their published source code to export them.
 
 ## Deploying
 
@@ -98,7 +108,6 @@ The app is a static site. Two things to know before putting it online:
 ## Planned
 
 - Speed test on a laptop without a graphics card, a mid-range Android phone and an iPhone
-- Scratch and tear removal
 - Restoring a whole folder at once
 - Smaller, compressed models for phones on mobile data
 

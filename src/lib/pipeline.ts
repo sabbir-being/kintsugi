@@ -4,8 +4,9 @@ import {
   lightness, resize, resizePlane, toCHW, warpAffine,
 } from './image';
 import type { Runner } from './runner';
+import { findDamage, hasDamage, repairDamage } from './damage';
 
-export type Stage = 'faces' | 'enlarge' | 'colour';
+export type Stage = 'damage' | 'faces' | 'enlarge' | 'colour';
 
 export interface Progress {
   stage: Stage;
@@ -15,6 +16,8 @@ export interface Progress {
 
 export interface RestoreOptions {
   scale: 1 | 2 | 4;
+  /** Find cracks, scratches and tears and fill them in before anything else. */
+  repair: boolean;
   fixFaces: boolean;
   onProgress?: (p: Progress) => void;
 }
@@ -25,6 +28,8 @@ export interface RestoreResult {
   /** The same photo with every face restored at full strength. Blend with `base` for the strength slider. */
   restored: Img;
   faces: Face[];
+  /** Share of the photo that was repaired, 0..1. */
+  repaired: number;
 }
 
 /** Faces smaller than this many pixels across are left alone. */
@@ -32,7 +37,17 @@ const MIN_FACE = 14;
 /** Grey used around the face crop, the same as GFPGAN's own tools. */
 const CROP_FILL: [number, number, number] = [132, 133, 135];
 
-export async function restorePhoto(runner: Runner, photo: Img, opts: RestoreOptions): Promise<RestoreResult> {
+export async function restorePhoto(runner: Runner, input: Img, opts: RestoreOptions): Promise<RestoreResult> {
+  let photo = input;
+  let repaired = 0;
+  if (opts.repair) {
+    opts.onProgress?.({ stage: 'damage', done: 0, total: 0 });
+    const damage = await findDamage(runner, photo);
+    if (hasDamage(damage)) {
+      photo = await repairDamage(runner, photo, damage, (done, total) => opts.onProgress?.({ stage: 'damage', done, total }));
+      repaired = damage.share;
+    }
+  }
   const faces = opts.fixFaces ? (await detectFaces(runner, photo)).filter((f) => Math.min(f.box[2], f.box[3]) >= MIN_FACE) : [];
 
   const base = opts.scale === 1 ? cloneImg(photo) : await enlarge(runner, photo, opts.scale, opts.onProgress);
@@ -51,7 +66,7 @@ export async function restorePhoto(runner: Runner, photo: Img, opts: RestoreOpti
     pasteFace(restored, faceOut, toBase);
   }
   opts.onProgress?.({ stage: 'faces', done: faces.length, total: faces.length });
-  return { base, restored, faces };
+  return { base, restored, faces, repaired };
 }
 
 function clampSigned(d: Float32Array): Float32Array {

@@ -24,6 +24,7 @@ interface Result {
   base: ImageData;
   restored: ImageData;
   faces: number;
+  repaired: number;
   ms: number;
   coloured: boolean;
 }
@@ -69,10 +70,12 @@ export default function App() {
   const worker = useRef<Worker | null>(null);
   const [backend, setBackend] = useState<'webgpu' | 'wasm' | null>(null);
   const [cached, setCached] = useState<Set<ModelName>>(new Set());
+  const [available, setAvailable] = useState<Set<ModelName> | null>(null);
   const [phase, setPhase] = useState<Phase>('empty');
   const [photo, setPhoto] = useState<Photo | null>(null);
   const [scale, setScale] = useState<1 | 2 | 4>(2);
   const [fixFaces, setFixFaces] = useState(true);
+  const [repair, setRepair] = useState(true);
   const [strength, setStrength] = useState(0.8);
   const [result, setResult] = useState<Result | null>(null);
   const [status, setStatus] = useState('');
@@ -97,6 +100,8 @@ export default function App() {
         case 'ready':
           setBackend(m.backend);
           setCached(new Set(m.cached));
+          setAvailable(new Set(m.available));
+          if (!m.available.includes('scratch') || !m.available.includes('migan')) setRepair(false);
           break;
         case 'download':
           setStatus(`Downloading ${MODELS[m.model].label}, ${mb(m.loaded)} of ${mb(m.total)}. This happens only once.`);
@@ -108,7 +113,9 @@ export default function App() {
           setProgress(null);
           break;
         case 'progress': {
-          if (m.stage === 'enlarge') {
+          if (m.stage === 'damage') {
+            setStatus(m.total === 0 ? 'Looking for cracks and scratches' : `Repairing cracks and scratches, part ${Math.min(m.done + 1, m.total)} of ${m.total}`);
+          } else if (m.stage === 'enlarge') {
             const left = m.done > 0 ? ((m.elapsedMs / m.done) * (m.total - m.done)) / 1000 : null;
             setStatus(`Enlarging the photo${left != null ? `, ${seconds(left)} left` : ''}`);
           } else if (m.stage === 'faces') {
@@ -120,7 +127,7 @@ export default function App() {
           break;
         }
         case 'restored':
-          setResult({ base: m.base, restored: m.restored, faces: m.faces, ms: m.ms, coloured: false });
+          setResult({ base: m.base, restored: m.restored, faces: m.faces, repaired: m.repaired, ms: m.ms, coloured: false });
           setPhase('done');
           setStatus('');
           setProgress(null);
@@ -172,6 +179,7 @@ export default function App() {
     return () => window.removeEventListener('paste', onPaste);
   }, [openFile]);
 
+  const canRepair = !available || (available.has('scratch') && available.has('migan'));
   const long = photo ? Math.max(photo.data.width, photo.data.height) : 0;
   const scaleOk = (s: number) => long * s <= MAX_OUTPUT;
 
@@ -191,10 +199,11 @@ export default function App() {
   const restore = () => {
     if (!photo) return;
     const needed: ModelName[] = [];
+    if (repair && canRepair) needed.push('scratch', 'migan');
     if (fixFaces) needed.push('yunet', 'gfpgan');
     if (scale > 1) needed.push('realesrgan');
     if (!needed.length) {
-      setError('Pick “Fix faces” or an enlarge size first.');
+      setError('Pick at least one: repair cracks, fix faces or enlarge.');
       return;
     }
     withModels(needed, () => {
@@ -202,7 +211,7 @@ export default function App() {
       setPhase('working');
       setStatus('Starting');
       const copy = new ImageData(new Uint8ClampedArray(photo.data.data), photo.data.width, photo.data.height);
-      send({ type: 'restore', image: copy, scale, fixFaces }, [copy.data.buffer]);
+      send({ type: 'restore', image: copy, scale, fixFaces, repair: repair && canRepair }, [copy.data.buffer]);
     });
   };
 
@@ -326,6 +335,7 @@ export default function App() {
                 <>
                   <h2>Restored</h2>
                   <p className="meta">
+                    {result.repaired > 0 ? 'Cracks repaired, ' : ''}
                     {result.faces === 1 ? '1 face fixed' : `${result.faces} faces fixed`}
                     {result.base.width !== photo.data.width ? `, enlarged to ${result.base.width} × ${result.base.height}` : ''}
                     {`, in ${seconds(result.ms / 1000)}`}
@@ -360,6 +370,11 @@ export default function App() {
                     {photo.data.width} × {photo.data.height}
                     {photo.gray ? ', black and white' : ''}
                   </p>
+                  <label className="check">
+                    <input type="checkbox" checked={repair && canRepair} disabled={!canRepair} onChange={(e) => setRepair(e.target.checked)} />
+                    <span>Repair cracks and scratches</span>
+                  </label>
+                  {!canRepair && <p className="hint">Crack repair isn't installed. Run npm run models to add it.</p>}
                   <label className="check">
                     <input type="checkbox" checked={fixFaces} onChange={(e) => setFixFaces(e.target.checked)} />
                     <span>Fix faces</span>

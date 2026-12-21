@@ -2,7 +2,7 @@
  * Runs the same restore pipeline the browser uses, in Node with ONNX Runtime Web's
  * WebAssembly backend (the processor-only path), and writes the results to disk.
  *
- * Usage: npm run bench -- <photo> [more photos] [--out dir] [--scale 1|2|4] [--colour] [--threads n]
+ * Usage: npm run bench -- <photo> [more photos] [--out dir] [--scale 1|2|4] [--colour] [--no-repair] [--threads n]
  */
 import { readFileSync, mkdirSync } from 'node:fs';
 import { basename, join } from 'node:path';
@@ -26,6 +26,7 @@ const outDir = opt('--out', 'bench-out');
 const scale = Number(opt('--scale', '2')) as 1 | 2 | 4;
 const threads = Number(opt('--threads', '4'));
 const wantColour = args.includes('--colour');
+const repair = !args.includes('--no-repair');
 const photos = args.filter((a) => !a.startsWith('--'));
 
 ort.env.wasm.numThreads = threads;
@@ -72,6 +73,7 @@ for (const p of photos) {
   const res = await restorePhoto(runner, img, {
     scale,
     fixFaces: true,
+    repair,
     onProgress: (pr) => {
       if (pr.done === 0) stageStart[pr.stage] = performance.now();
       if (pr.done === pr.total) stageTime[pr.stage] = performance.now() - (stageStart[pr.stage] ?? performance.now());
@@ -89,6 +91,7 @@ for (const p of photos) {
   }
   console.log(JSON.stringify({
     photo: name, input: `${img.width}x${img.height}`, output: `${res.base.width}x${res.base.height}`, faces: res.faces.length,
+    repairedPct: +(res.repaired * 100).toFixed(2), repairSec: +((stageTime.damage ?? 0) / 1000).toFixed(1),
     totalSec: +((t1 - t0) / 1000).toFixed(1),
     enlargeSec: +((stageTime.enlarge ?? 0) / 1000).toFixed(1),
     colourSec: +(colourMs / 1000).toFixed(1),
