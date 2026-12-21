@@ -7,12 +7,24 @@ import type { Runner } from './runner';
  * 2. MI-GAN fills the marked pixels, one 512 x 512 tile at a time, at the photo's own resolution.
  */
 
-/** Longest side the scratch finder looks at. Bigger photos are checked on a smaller copy. */
-const DETECT_MAX = 1024;
-/** A pixel counts as damage when the finder is at least this sure. */
-const DETECT_THRESHOLD = 0.4;
-/** Below this share of damaged pixels the photo is treated as undamaged. */
-const MIN_DAMAGE = 0.0005;
+export interface DamageTuning {
+  /** Longest side the scratch finder looks at. Bigger photos are checked on a smaller copy. */
+  detectMax: number;
+  /** A pixel counts as damage when the finder is at least this sure. */
+  threshold: number;
+  /** Below this share of damaged pixels the photo is treated as undamaged. */
+  minDamage: number;
+  /** How far each mark is grown, in pixels per 1000 px of the photo's longest side (at least 1 px). */
+  growPer1000: number;
+}
+
+export const DAMAGE_TUNING: DamageTuning = {
+  detectMax: 1024,
+  threshold: 0.4,
+  minDamage: 0.0005,
+  growPer1000: 1.25,
+};
+
 const FILL = 512;
 const FILL_STEP = 448;
 
@@ -25,8 +37,8 @@ export interface DamageMask {
   share: number;
 }
 
-export async function findDamage(runner: Runner, photo: Img): Promise<DamageMask> {
-  const s = Math.min(1, DETECT_MAX / Math.max(photo.width, photo.height));
+export async function findDamage(runner: Runner, photo: Img, tune: DamageTuning = DAMAGE_TUNING): Promise<DamageMask> {
+  const s = Math.min(1, tune.detectMax / Math.max(photo.width, photo.height));
   const w = Math.max(16, Math.round((photo.width * s) / 16) * 16);
   const h = Math.max(16, Math.round((photo.height * s) / 16) * 16);
   const small = resize(photo, w, h);
@@ -36,23 +48,28 @@ export async function findDamage(runner: Runner, photo: Img): Promise<DamageMask
     gray[i] = (v / 255 - 0.5) / 0.5;
   }
   const out = await runner.run('scratch', { input: { data: gray, dims: [1, 1, h, w] } });
-  const prob = resizePlane(out.output.data, w, h, photo.width, photo.height);
-  let mask: Uint8Array = new Uint8Array(photo.width * photo.height);
+  return damageFromChance(out.output.data, w, h, photo.width, photo.height, tune);
+}
+
+/** Turn the finder's chance-of-damage map (w x h) into a mask at the photo's size (W x H). */
+export function damageFromChance(chance: Float32Array, w: number, h: number, W: number, H: number, tune: DamageTuning = DAMAGE_TUNING): DamageMask {
+  const prob = resizePlane(chance, w, h, W, H);
+  let mask: Uint8Array = new Uint8Array(W * H);
   let count = 0;
   for (let i = 0; i < mask.length; i++) {
-    if (prob[i] >= DETECT_THRESHOLD) {
+    if (prob[i] >= tune.threshold) {
       mask[i] = 1;
       count++;
     }
   }
-  // Grow the marks a little so the edges of each crack get filled too.
-  const grow = Math.max(1, Math.round(Math.max(photo.width, photo.height) / 800));
-  mask = dilate(mask, photo.width, photo.height, grow);
-  return { width: photo.width, height: photo.height, data: mask, share: count / mask.length };
+  // Grow the marks so the light edges of each crack get filled too.
+  const grow = Math.max(1, Math.round((Math.max(W, H) * tune.growPer1000) / 1000));
+  mask = dilate(mask, W, H, grow);
+  return { width: W, height: H, data: mask, share: count / mask.length };
 }
 
-export function hasDamage(m: DamageMask): boolean {
-  return m.share >= MIN_DAMAGE;
+export function hasDamage(m: DamageMask, tune: DamageTuning = DAMAGE_TUNING): boolean {
+  return m.share >= tune.minDamage;
 }
 
 function dilate(mask: Uint8Array, w: number, h: number, r: number): Uint8Array {
@@ -76,30 +93,6 @@ function dilate(mask: Uint8Array, w: number, h: number, r: number): Uint8Array {
   return out;
 }
 
-/** Soft version of the mask (0..1) so filled areas blend into the photo. */
-function featherMask(mask: Uint8Array, w: number, h: number): Float32Array {
-  const grown = dilate(mask, w, h, 1);
-  const r = 2;
-  const tmp = new Float32Array(mask.length);
-  const out = new Float32Array(mask.length);
-  for (let y = 0; y < h; y++) {
-    for (let x = 0; x < w; x++) {
-      let s = 0, n = 0;
-      for (let k = Math.max(0, x - r); k <= Math.min(w - 1, x + r); k++) { s += grown[y * w + k]; n++; }
-      tmp[y * w + x] = s / n;
-    }
-  }
-  for (let y = 0; y < h; y++) {
-    for (let x = 0; x < w; x++) {
-      let s = 0, n = 0;
-      for (let k = Math.max(0, y - r); k <= Math.min(h - 1, y + r); k++) { s += tmp[k * w + x]; n++; }
-      // Damaged pixels themselves are always fully replaced.
-      out[y * w + x] = mask[y * w + x] ? 1 : s / n;
-    }
-  }
-  return out;
-}
-
 function tileStarts(size: number): number[] {
   if (size <= FILL) return [0];
   const starts: number[] = [];
@@ -118,25 +111,28 @@ export async function repairDamage(
   const out = cloneImg(photo);
   const W = photo.width;
   const H = photo.height;
-  const tiles: [number, number][] = [];
-  for (const ty of tileStarts(H)) {
-    for (const tx of tileStarts(W)) {
+  const xs = tileStarts(W);
+  const ys = tileStarts(H);
+  // Tile position plus how much it overlaps the tile before it, left and above.
+  const tiles: [number, number, number, number][] = [];
+  for (let yi = 0; yi < ys.length; yi++) {
+    for (let xi = 0; xi < xs.length; xi++) {
+      const tx = xs[xi];
+      const ty = ys[yi];
       const tw = Math.min(FILL, W);
       const th = Math.min(FILL, H);
       let any = false;
       for (let y = ty; y < ty + th && !any; y++) {
         for (let x = tx; x < tx + tw; x++) if (damage.data[y * W + x]) { any = true; break; }
       }
-      if (any) tiles.push([tx, ty]);
+      if (any) tiles.push([tx, ty, xi > 0 ? xs[xi - 1] + FILL - tx : 0, yi > 0 ? ys[yi - 1] + FILL - ty : 0]);
     }
   }
-  const alpha = featherMask(damage.data, W, H);
   for (let t = 0; t < tiles.length; t++) {
     onProgress?.(t, tiles.length);
-    const [tx, ty] = tiles[t];
+    const [tx, ty, overlapX, overlapY] = tiles[t];
     const tw = Math.min(FILL, W);
     const th = Math.min(FILL, H);
-    // Use the already-repaired pixels, so overlapping tiles agree.
     let tile = crop(out, tx, ty, tw, th);
     let tmask: Float32Array = new Float32Array(tw * th);
     for (let y = 0; y < th; y++) for (let x = 0; x < tw; x++) tmask[y * tw + x] = damage.data[(ty + y) * W + tx + x];
@@ -163,11 +159,16 @@ export async function repairDamage(
       filled.data[i * 4 + 3] = 255;
     }
     if (tw !== FILL || th !== FILL) filled = resize(filled, tw, th);
+    // Only damaged pixels are replaced, with a hard edge: MI-GAN's output for the good pixels around
+    // a hole is slightly off, so blending any of it in leaves a light outline around every repair.
+    // Where this tile overlaps one already filled, fade from the earlier tile's guess to this one,
+    // so there's no hard seam where one tile's guess ends and the next one's starts.
     for (let y = 0; y < th; y++) {
+      const fadeY = y < overlapY ? (y + 0.5) / overlapY : 1;
       for (let x = 0; x < tw; x++) {
         const gi = (ty + y) * W + tx + x;
-        const a = alpha[gi];
-        if (a <= 0) continue;
+        if (!damage.data[gi]) continue;
+        const a = fadeY * (x < overlapX ? (x + 0.5) / overlapX : 1);
         const o = gi * 4;
         const f = (y * tw + x) * 4;
         for (let c = 0; c < 3; c++) out.data[o + c] = out.data[o + c] * (1 - a) + filled.data[f + c] * a;
