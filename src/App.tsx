@@ -369,7 +369,10 @@ export default function App() {
               <div className="crash-note" role="status">
                 <p>
                   <strong>The page reloaded last time</strong> while it was at: “{lastCrash}”. On a phone this usually means the browser ran out of
-                  memory. Try again with Enlarge off, or with a smaller photo.
+                  memory.{' '}
+                  {/colou?r/i.test(lastCrash)
+                    ? 'Adding colour needs more memory than a phone can give one page, so it’s only offered on computers now.'
+                    : 'Try again with Enlarge off, or with a smaller photo.'}
                 </p>
                 <button className="btn link" onClick={() => setLastCrash(null)}>Dismiss</button>
               </div>
