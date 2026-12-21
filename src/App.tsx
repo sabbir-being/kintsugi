@@ -134,6 +134,8 @@ export default function App() {
   // On phones the AI worker is shut down after every job (see freeMemory) and started again
   // for the next one, so it's created here rather than once.
   const lowMemory = useRef(false);
+  // Shown in the interface: phones can't run the colour model (see the Add colour button).
+  const [isPhone, setIsPhone] = useState(false);
   const startWorker = () => {
     const w = new Worker(new URL('./worker/restore.worker.ts', import.meta.url), { type: 'module' });
     worker.current = w;
@@ -157,6 +159,7 @@ export default function App() {
     switch (m.type) {
       case 'ready':
         lowMemory.current = m.lowMemory;
+        setIsPhone(m.lowMemory);
         setBackend(m.backend);
         setCached(new Set(m.cached));
         setAvailable(new Set(m.available));
@@ -466,10 +469,18 @@ export default function App() {
                       <span className="hint">Lower it if a face looks less like the person.</span>
                     </label>
                   )}
-                  {!result.coloured && (
+                  {!result.coloured && !isPhone && (
                     <button className={`btn ${photo.gray ? 'gold' : 'ghost'}`} onClick={addColour}>
                       Add colour{photo.gray ? '' : ' (for black and white photos)'}
                     </button>
+                  )}
+                  {!result.coloured && isPhone && (
+                    // The colour model needs well over 1 GB of memory at once; on an Android phone it
+                    // made Chrome stop responding and crash the tab.
+                    <p className="hint colour-note">
+                      Adding colour needs more memory than a phone can give one page. Save this photo and open it on a
+                      computer to add colour.
+                    </p>
                   )}
                   <div className="row">
                     <select value={format} onChange={(e) => setFormat(e.target.value as 'jpeg' | 'png')} aria-label="File type">

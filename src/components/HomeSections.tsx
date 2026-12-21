@@ -73,7 +73,7 @@ const FAQ = [
   },
   {
     q: 'Which browsers and phones work?',
-    a: 'Chrome and Edge are fastest, because they can use your graphics chip. Other browsers use the processor, which works but is slower. Phones work too; very large photos take longer there.',
+    a: 'Chrome and Edge on a computer are fastest, because they can use your graphics chip. Other browsers use the processor, which works but is slower. Phones can repair cracks, restore faces and enlarge, more slowly; adding colour needs a computer, because the colour model needs more memory than a phone gives one page.',
   },
   {
     q: 'Can I use it for paid work?',

@@ -22,7 +22,7 @@ It's named after the Japanese craft of mending broken pottery with gold, so the 
 2. **Repair cracks:** finds cracks, scratches, creases and flaking and fills them in before anything else. It works best on light marks. Dark specks, dark scratches and torn-off corners are left as they are. You can turn it off.
 3. **Restore:** finds every face and rebuilds it with GFPGAN, then (optionally) enlarges the whole photo 2× or 4× with Real-ESRGAN.
 4. **Compare:** drag the gold seam across the photo to see before and after. A face strength slider blends the AI face with the original, so a grandparent's face doesn't drift into someone else's.
-5. **Add colour:** one button colourises black and white photos with DDColor. Only the colour comes from the AI. Every bit of detail comes from your photo. The colour is a guess: clothes and walls can come out in colours they never were, most often red or purple.
+5. **Add colour:** one button colourises black and white photos with DDColor. Only the colour comes from the AI. Every bit of detail comes from your photo. The colour is a guess: clothes and walls can come out in colours they never were, most often red or purple. Colour needs a computer: the colour model needs more memory than phones give one page.
 6. **Save:** download as JPG or PNG at full size. The file name ends in `-ai-restored`, and your original is never changed.
 
 ## Run it on your computer
