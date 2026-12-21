@@ -21,7 +21,12 @@ app="$(curl -sS -m 20 "$SITE/" | grep -o 'assets/index-[A-Za-z0-9_-]*\.js' | hea
 [ -n "$app" ] || fail "couldn't find the app's script in the page"
 w="$(curl -sS -m 20 "$SITE/$app" | grep -o 'restore\.worker-[A-Za-z0-9_-]*\.js' | head -1)"
 [ -n "$w" ] || fail "couldn't find the restore worker in $app"
-curl -sS -m 20 "$SITE/assets/$w" | grep -qF "$BASE" || fail "the live build doesn't load models from $BASE"
+# New files can reach Cloudflare's edge a few seconds after the page does, so retry before failing.
+for i in 1 2 3 4 5 6; do
+  curl -sS -m 20 "$SITE/assets/$w" | grep -qF "$BASE" && break
+  [ "$i" = 6 ] && fail "the live build doesn't load models from $BASE"
+  echo "Waiting for the new build to reach the edge ($i)"; sleep 10
+done
 echo "Build loads models from $BASE"
 
 origin="$(echo "$SITE" | sed -E 's#^(https?://[^/]+).*#\1#')"
