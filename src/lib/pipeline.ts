@@ -197,7 +197,37 @@ export async function colourise(runner: Runner, source: Img, targets: Img[]): Pr
   const small = resize(gray, COLOUR_SIZE, COLOUR_SIZE);
   const out = await runner.run('ddcolor', { input: { data: toCHW(small, 'rgb', 1 / 255, 0), dims: [1, 3, COLOUR_SIZE, COLOUR_SIZE] } });
   const n = COLOUR_SIZE * COLOUR_SIZE;
-  const a = resizePlane(out.output.data.subarray(0, n), COLOUR_SIZE, COLOUR_SIZE, source.width, source.height);
-  const b = resizePlane(out.output.data.subarray(n, 2 * n), COLOUR_SIZE, COLOUR_SIZE, source.width, source.height);
+  const ab = removeMagentaCast(out.output.data, n);
+  const a = resizePlane(ab.subarray(0, n), COLOUR_SIZE, COLOUR_SIZE, source.width, source.height);
+  const b = resizePlane(ab.subarray(n, 2 * n), COLOUR_SIZE, COLOUR_SIZE, source.width, source.height);
   return targets.map((t) => labToImg(lightness(t), a, b, t.width, t.height));
+}
+
+/** Share of the photo's excess magenta that is taken out (see removeMagentaCast). */
+const CAST_REMOVAL = 0.5;
+
+/**
+ * DDColor often lays a pink or magenta tint over a whole old photo. Natural colour in a photo
+ * averages out warm (Lab b, yellow, at least as strong as a, red-magenta), so only the part of
+ * the average a that goes beyond b, and any average blue (b below 0), counts as a cast. Half of
+ * it is taken out of every pixel: removing all of it overshoots into teal, because the model
+ * keeps clothes red while the background swings the other way. Well-coloured photos are untouched.
+ */
+function removeMagentaCast(ab: Float32Array, n: number): Float32Array {
+  let meanA = 0;
+  let meanB = 0;
+  for (let i = 0; i < n; i++) {
+    meanA += ab[i];
+    meanB += ab[n + i];
+  }
+  meanA /= n;
+  meanB /= n;
+  const shiftA = CAST_REMOVAL * Math.max(0, meanA - Math.max(meanB, 0));
+  const shiftB = CAST_REMOVAL * Math.min(0, meanB);
+  const out = new Float32Array(2 * n);
+  for (let i = 0; i < n; i++) {
+    out[i] = ab[i] - shiftA;
+    out[n + i] = ab[n + i] - shiftB;
+  }
+  return out;
 }
