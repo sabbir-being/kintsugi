@@ -4,6 +4,12 @@
 
 <p align="center"><b>Restore old photos for free. Runs in your browser. Your photos never leave your device.</b></p>
 
+<p align="center">
+  <img src="docs/demo-repair.gif" height="300" alt="A badly flaked old group photo, before and after Kintsugi repairs the flaking and restores the faces">
+  <img src="docs/demo-colour.gif" height="300" alt="A creased black and white portrait, before and after Kintsugi adds colour">
+</p>
+<p align="center"><sub>Left: crack repair and faces. Right: colour. Photos are public domain, from Wikimedia Commons.</sub></p>
+
 Kintsugi repairs cracks and scratches, sharpens faded faces, enlarges small prints and adds colour to black and white photos. The AI runs on your own device, inside the browser, so there's no upload, no account, no watermark and no weekly charge.
 
 It's named after the Japanese craft of mending broken pottery with gold, so the repair becomes part of the piece.
