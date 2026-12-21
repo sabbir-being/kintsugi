@@ -49,8 +49,8 @@ The first time each model is used, the browser downloads it once and keeps it:
 
 | Model | Download |
 | --- | --- |
-| Scratch finder | about 19 MB |
-| Gap filler | about 14 MB |
+| Scratch finder | 75 MB |
+| Gap filler | 14 MB |
 | Face finder | 0.2 MB |
 | Face restorer | 170 MB |
 | Enlarger | 5 MB |

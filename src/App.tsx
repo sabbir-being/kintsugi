@@ -33,6 +33,11 @@ function mb(bytes: number) {
   return `${Math.round(bytes / 1e6)} MB`;
 }
 
+/** "A", "A and B", "A, B and C" */
+function listOf(items: string[]) {
+  return items.length < 2 ? items.join('') : `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]}`;
+}
+
 function seconds(s: number) {
   if (s < 60) return `${Math.max(1, Math.round(s))} seconds`;
   const m = Math.round(s / 60);
@@ -408,8 +413,9 @@ export default function App() {
             <div className="dialog">
               <h3 id="dl-title">One-time download</h3>
               <p>
-                {ask.models.map((m) => MODELS[m].label).join(' and ')} need {mb(ask.models.reduce((s, m) => s + MODELS[m].bytes, 0))} the first time. After
-                that they're saved in your browser and work offline.
+                {listOf(ask.models.map((m) => MODELS[m].label))} {ask.models.length === 1 ? 'needs' : 'need'}{' '}
+                {mb(ask.models.reduce((s, m) => s + MODELS[m].bytes, 0))} the first time. After that{' '}
+                {ask.models.length === 1 ? "it's saved in your browser and works offline." : "they're saved in your browser and work offline."}
               </p>
               <p className="hint">On mobile data, you may want to wait for Wi-Fi.</p>
               <div className="row">
