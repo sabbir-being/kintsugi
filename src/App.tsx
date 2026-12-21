@@ -96,65 +96,90 @@ export default function App() {
   const hasResult = useRef(false);
   hasResult.current = result != null;
 
-  const send = (msg: ToWorker, transfer: Transferable[] = []) => worker.current?.postMessage(msg, transfer);
-
-  useEffect(() => {
+  // On phones the AI worker is shut down after every job (see freeMemory) and started again
+  // for the next one, so it's created here rather than once.
+  const lowMemory = useRef(false);
+  const startWorker = () => {
     const w = new Worker(new URL('./worker/restore.worker.ts', import.meta.url), { type: 'module' });
     worker.current = w;
-    w.onmessage = (e: MessageEvent<FromWorker>) => {
-      const m = e.data;
-      switch (m.type) {
-        case 'ready':
-          setBackend(m.backend);
-          setCached(new Set(m.cached));
-          setAvailable(new Set(m.available));
-          if (!m.available.includes('scratch') || !m.available.includes('migan')) setRepair(false);
-          break;
-        case 'download':
-          setStatus(`Downloading ${MODELS[m.model].label}, ${mb(m.loaded)} of ${mb(m.total)}. This happens only once.`);
-          setProgress(m.loaded / m.total);
-          if (m.loaded >= m.total) setCached((c) => new Set(c).add(m.model));
-          break;
-        case 'status':
-          setStatus(m.text);
-          setProgress(null);
-          break;
-        case 'progress': {
-          if (m.stage === 'damage') {
-            setStatus(m.total === 0 ? 'Looking for cracks and scratches' : `Repairing cracks and scratches, part ${Math.min(m.done + 1, m.total)} of ${m.total}`);
-          } else if (m.stage === 'enlarge') {
-            const left = m.done > 0 ? ((m.elapsedMs / m.done) * (m.total - m.done)) / 1000 : null;
-            setStatus(`Enlarging the photo${left != null ? `, ${seconds(left)} left` : ''}`);
-          } else if (m.stage === 'faces') {
-            setStatus(m.total === 0 ? 'Looking for faces' : `Restoring face ${Math.min(m.done + 1, m.total)} of ${m.total}`);
-          } else {
-            setStatus('Adding colour');
-          }
-          setProgress(m.total ? m.done / m.total : null);
-          break;
+    w.onmessage = onWorkerMessage;
+    w.postMessage({ type: 'init', root: new URL('./', document.baseURI).href } satisfies ToWorker);
+    return w;
+  };
+  const send = (msg: ToWorker, transfer: Transferable[] = []) => (worker.current ?? startWorker()).postMessage(msg, transfer);
+  // The models stay loaded between jobs, which makes the next photo fast. On a phone that's about
+  // 1 GB held for as long as the tab is open, and Android slows every other app to make room, so
+  // there the worker is stopped after each job, which gives all of it back. The next job reloads
+  // the models from the browser's storage in a few seconds; nothing is downloaded again.
+  const freeMemory = () => {
+    if (!lowMemory.current || !worker.current) return;
+    worker.current.terminate();
+    worker.current = null;
+  };
+
+  function onWorkerMessage(e: MessageEvent<FromWorker>) {
+    const m = e.data;
+    switch (m.type) {
+      case 'ready':
+        lowMemory.current = m.lowMemory;
+        setBackend(m.backend);
+        setCached(new Set(m.cached));
+        setAvailable(new Set(m.available));
+        if (!m.available.includes('scratch') || !m.available.includes('migan')) setRepair(false);
+        break;
+      case 'download':
+        setStatus(`Downloading ${MODELS[m.model].label}, ${mb(m.loaded)} of ${mb(m.total)}. This happens only once.`);
+        setProgress(m.loaded / m.total);
+        if (m.loaded >= m.total) setCached((c) => new Set(c).add(m.model));
+        break;
+      case 'status':
+        setStatus(m.text);
+        setProgress(null);
+        break;
+      case 'progress': {
+        if (m.stage === 'damage') {
+          setStatus(m.total === 0 ? 'Looking for cracks and scratches' : `Repairing cracks and scratches, part ${Math.min(m.done + 1, m.total)} of ${m.total}`);
+        } else if (m.stage === 'enlarge') {
+          const left = m.done > 0 ? ((m.elapsedMs / m.done) * (m.total - m.done)) / 1000 : null;
+          setStatus(`Enlarging the photo${left != null ? `, ${seconds(left)} left` : ''}`);
+        } else if (m.stage === 'faces') {
+          setStatus(m.total === 0 ? 'Looking for faces' : `Restoring face ${Math.min(m.done + 1, m.total)} of ${m.total}`);
+        } else {
+          setStatus('Adding colour');
         }
-        case 'restored':
-          setResult({ base: m.base, restored: m.restored, faces: m.faces, repaired: m.repaired, ms: m.ms, coloured: false });
-          setPhase('done');
-          setStatus('');
-          setProgress(null);
-          break;
-        case 'coloured':
-          setResult((r) => (r ? { ...r, base: m.base, restored: m.restored, coloured: true } : r));
-          setPhase('done');
-          setStatus('');
-          setProgress(null);
-          break;
-        case 'error':
-          setError(m.message);
-          setPhase((p) => (p === 'working' ? (hasResult.current ? 'done' : 'loaded') : p));
-          setStatus('');
-          setProgress(null);
-          break;
+        setProgress(m.total ? m.done / m.total : null);
+        break;
       }
+      case 'restored':
+        setResult({ base: m.base, restored: m.restored, faces: m.faces, repaired: m.repaired, ms: m.ms, coloured: false });
+        setPhase('done');
+        setStatus('');
+        setProgress(null);
+        freeMemory();
+        break;
+      case 'coloured':
+        setResult((r) => (r ? { ...r, base: m.base, restored: m.restored, coloured: true } : r));
+        setPhase('done');
+        setStatus('');
+        setProgress(null);
+        freeMemory();
+        break;
+      case 'error':
+        setError(m.message);
+        setPhase((p) => (p === 'working' ? (hasResult.current ? 'done' : 'loaded') : p));
+        setStatus('');
+        setProgress(null);
+        freeMemory();
+        break;
+    }
+  }
+
+  useEffect(() => {
+    const w = startWorker();
+    return () => {
+      w.terminate();
+      if (worker.current === w) worker.current = null;
     };
-    send({ type: 'init', root: new URL('./', document.baseURI).href });
-    return () => w.terminate();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 

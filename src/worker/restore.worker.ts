@@ -15,8 +15,6 @@ let ROOT = '';
 // because the files are too big for most static hosts. See scripts/upload-r2.sh.
 const ASSET_BASE: string = import.meta.env.VITE_ASSET_BASE ?? '';
 const RUNTIME_FILE = 'ort-wasm-simd-threaded.asyncify.wasm';
-ort.env.wasm.numThreads = self.crossOriginIsolated ? Math.min(navigator.hardwareConcurrency || 4, 8) : 1;
-
 const CACHE = 'kintsugi-models-v1';
 // Phones and small machines: run the heavy steps in a way that needs less memory. Chrome reports
 // memory in GB (capped at 8); Safari doesn't, so a phone or tablet counts as low on memory too.
@@ -24,6 +22,9 @@ const LOW_MEMORY =
   ((navigator as Navigator & { deviceMemory?: number }).deviceMemory ?? 8) <= 4 ||
   /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent) ||
   (navigator.maxTouchPoints > 1 && /Macintosh/.test(navigator.userAgent));
+// Processor threads for the AI. On phones, leave two cores free so the rest of the phone stays responsive.
+const CORES = navigator.hardwareConcurrency || 4;
+ort.env.wasm.numThreads = !self.crossOriginIsolated ? 1 : LOW_MEMORY ? Math.max(1, Math.min(4, CORES - 2)) : Math.min(CORES, 8);
 let backend: 'webgpu' | 'wasm' = 'wasm';
 const sessions = new Map<ModelName, Promise<ort.InferenceSession>>();
 
@@ -65,7 +66,9 @@ async function fetchOnce(url: string, bytesHint: number, missing: string, onProg
   // buffer of the right size. Collecting pieces and joining them held each model in memory two or
   // three times over, which phones couldn't afford.
   const [toCache, toUs] = res.body.tee();
-  const saved = cache.put(url, new Response(toCache, { headers: { 'content-type': 'application/octet-stream' } }));
+  // If the browser won't store it (full storage, or a limit on one big file), still use the
+  // download for this visit instead of failing; it's just fetched again next time.
+  const saved = cache.put(url, new Response(toCache, { headers: { 'content-type': 'application/octet-stream' } })).catch(() => undefined);
   const reader = toUs.getReader();
   let bytes = new Uint8Array(size || 0);
   let loaded = 0;
@@ -130,7 +133,12 @@ function getSession(name: ModelName): Promise<ort.InferenceSession> {
       const providers = backend === 'webgpu' && name !== 'yunet' ? ['webgpu', 'wasm'] : ['wasm'];
       // No graph optimization: it turns the half-size stored weights back into full-size copies at
       // load time, which doubled memory (the face restorer: 1.3 GB instead of 0.8 GB) for no speed gain.
-      return ort.InferenceSession.create(bytes, { executionProviders: providers, graphOptimizationLevel: 'disabled' });
+      return ort.InferenceSession.create(bytes, {
+        executionProviders: providers,
+        graphOptimizationLevel: 'disabled',
+        // On phones, idle AI threads sleep instead of spinning while they wait for work.
+        ...(LOW_MEMORY ? { extra: { session: { intra_op: { allow_spinning: '0' } } } } : {}),
+      });
     })();
     s.catch(() => sessions.delete(name));
     sessions.set(name, s);
@@ -160,23 +168,32 @@ function fromImageData(d: ImageData): Img {
   return { width: d.width, height: d.height, data: d.data };
 }
 
+async function init(root: string): Promise<void> {
+  ROOT = root;
+  // The runtime's loader and its helper threads load from public/ort (see scripts/copy-ort.mjs).
+  ort.env.wasm.wasmPaths = `${ROOT}ort/`;
+  backend = await detectBackend();
+  const cache = await caches.open(CACHE);
+  const cached: ModelName[] = [];
+  const available: ModelName[] = [];
+  for (const name of Object.keys(MODELS) as ModelName[]) {
+    if (await cache.match(modelUrl(name))) cached.push(name);
+    if (cached.includes(name) || (await isAvailable(name))) available.push(name);
+  }
+  post({ type: 'ready', backend, cached, available, threads: ort.env.wasm.numThreads ?? 1, lowMemory: LOW_MEMORY });
+}
+
+// Jobs wait for 'init' to finish: the app may send a job right after starting a fresh worker.
+let initDone: Promise<void> = Promise.resolve();
+
 self.onmessage = async (e: MessageEvent<ToWorker>) => {
   const msg = e.data;
   try {
     if (msg.type === 'init') {
-      ROOT = msg.root;
-      // The runtime's loader and its helper threads load from public/ort (see scripts/copy-ort.mjs).
-      ort.env.wasm.wasmPaths = `${ROOT}ort/`;
-      backend = await detectBackend();
-      const cache = await caches.open(CACHE);
-      const cached: ModelName[] = [];
-      const available: ModelName[] = [];
-      for (const name of Object.keys(MODELS) as ModelName[]) {
-        if (await cache.match(modelUrl(name))) cached.push(name);
-        if (cached.includes(name) || (await isAvailable(name))) available.push(name);
-      }
-      post({ type: 'ready', backend, cached, available, threads: ort.env.wasm.numThreads ?? 1 });
+      initDone = init(msg.root);
+      await initDone;
     } else if (msg.type === 'restore') {
+      await initDone;
       const start = performance.now();
       const res = await restorePhoto(runner, fromImageData(msg.image), {
         scale: msg.scale,
@@ -189,6 +206,7 @@ self.onmessage = async (e: MessageEvent<ToWorker>) => {
       const restored = toImageData(res.restored);
       post({ type: 'restored', base, restored, faces: res.faces.length, repaired: res.repaired, ms: performance.now() - start }, [base.data.buffer, restored.data.buffer]);
     } else if (msg.type === 'colour') {
+      await initDone;
       const start = performance.now();
       post({ type: 'progress', stage: 'colour', done: 0, total: 1, elapsedMs: 0 });
       const [base, restored] = (await colourise(runner, fromImageData(msg.restored), [fromImageData(msg.base), fromImageData(msg.restored)])).map(toImageData);

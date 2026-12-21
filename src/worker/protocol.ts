@@ -7,7 +7,7 @@ export type ToWorker =
   | { type: 'colour'; base: ImageData; restored: ImageData };
 
 export type FromWorker =
-  | { type: 'ready'; backend: 'webgpu' | 'wasm'; cached: ModelName[]; available: ModelName[]; threads: number }
+  | { type: 'ready'; backend: 'webgpu' | 'wasm'; cached: ModelName[]; available: ModelName[]; threads: number; lowMemory: boolean }
   | { type: 'download'; model: ModelName; loaded: number; total: number }
   | { type: 'status'; text: string }
   | { type: 'progress'; stage: Stage; done: number; total: number; elapsedMs: number }
