@@ -117,10 +117,22 @@ GFPGAN, DDColor and YuNet are downloaded as ONNX files from the [FaceFusion asse
 
 ## Deploying
 
-The app is a static site. Two things to know before putting it online:
+The app is a static site, but its model files (about 750 MB) and the 29 MB runtime file are too big for most static hosts (Cloudflare Pages, for example, allows 25 MB a file). So they live in a separate file host, such as Cloudflare R2, and the site itself stays under 1 MB.
 
-- It needs the `Cross-Origin-Opener-Policy` and `Cross-Origin-Embedder-Policy` headers (already in `public/_headers` for Cloudflare Pages) so the AI can use several threads.
-- Cloudflare Pages allows files up to 25 MB, so the model files and the 29 MB runtime file in `public/ort` need to be served from somewhere else, such as Cloudflare R2.
+1. **Make an R2 bucket** with public access, through a custom domain such as `models.example.com` (the `r2.dev` address is rate-limited and meant for testing).
+2. **Allow the app to read it:** paste [`docs/r2-cors.json`](docs/r2-cors.json) into the bucket's CORS policy, with your own site's address in `AllowedOrigins`.
+3. **Upload the files** with [rclone](https://rclone.org) set up for R2 (Wrangler can't upload files over 315 MB):
+   ```bash
+   bash scripts/upload-r2.sh r2:your-bucket/v1
+   ```
+4. **Build** with the bucket's address and the same folder, then put `dist` on any static host:
+   ```bash
+   VITE_ASSET_BASE=https://models.example.com/v1/ npm run build
+   ```
+   The build leaves the model and runtime files out of `dist`. Without `VITE_ASSET_BASE`, the site serves them itself, as in `npm run dev`.
+5. **Send two headers** with every page, so the AI can use several threads: `Cross-Origin-Opener-Policy: same-origin` and `Cross-Origin-Embedder-Policy: require-corp` (already in `public/_headers` for Cloudflare Pages).
+
+The browser downloads each file once and keeps it, so the app works offline afterwards. Files are uploaded with a one-year cache time: when a model changes, upload under a new folder (`v2`) and point `VITE_ASSET_BASE` at it.
 
 ## Planned
 

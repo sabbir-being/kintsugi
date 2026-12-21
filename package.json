@@ -7,7 +7,7 @@
   "type": "module",
   "scripts": {
     "dev": "node scripts/copy-ort.mjs && vite",
-    "build": "node scripts/copy-ort.mjs && tsc --noEmit && vite build",
+    "build": "node scripts/copy-ort.mjs && tsc --noEmit && vite build && node scripts/prune-dist.mjs",
     "preview": "vite preview",
     "models": "bash scripts/fetch-models.sh",
     "bench": "tsx scripts/bench.ts",

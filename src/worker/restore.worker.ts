@@ -8,8 +8,13 @@ import type { FromWorker, ToWorker } from './protocol';
 
 declare const self: DedicatedWorkerGlobalScope;
 
-// The page's address, sent with 'init'. Model files and the runtime are relative to it.
+// The page's address, sent with 'init'.
 let ROOT = '';
+// Where the model files and the runtime's WebAssembly file come from. Empty: the site itself
+// (public/models and public/ort). Set at build time to a file host such as Cloudflare R2,
+// because the files are too big for most static hosts. See scripts/upload-r2.sh.
+const ASSET_BASE: string = import.meta.env.VITE_ASSET_BASE ?? '';
+const RUNTIME_FILE = 'ort-wasm-simd-threaded.asyncify.wasm';
 ort.env.wasm.numThreads = self.crossOriginIsolated ? Math.min(navigator.hardwareConcurrency || 4, 8) : 1;
 
 const CACHE = 'kintsugi-models-v1';
@@ -30,16 +35,25 @@ async function detectBackend(): Promise<'webgpu' | 'wasm'> {
   return 'wasm';
 }
 
+function modelUrl(name: ModelName): string {
+  return ASSET_BASE ? new URL(MODELS[name].file, ASSET_BASE).href : `${ROOT}${MODELS[name].file}`;
+}
+
 /** Download a model once, showing progress, and keep it in the browser's cache for next time. */
-async function fetchModel(name: ModelName): Promise<Uint8Array> {
+function fetchModel(name: ModelName): Promise<Uint8Array> {
   const info = MODELS[name];
-  const url = `${ROOT}${info.file}`;
+  return fetchOnce(modelUrl(name), info.bytes, `${info.label} isn't installed. Run npm run models, then reload.`, (loaded, total) =>
+    post({ type: 'download', model: name, loaded, total }),
+  );
+}
+
+async function fetchOnce(url: string, bytesHint: number, missing: string, onProgress?: (loaded: number, total: number) => void): Promise<Uint8Array> {
   const cache = await caches.open(CACHE);
   const hit = await cache.match(url);
   if (hit) return new Uint8Array(await hit.arrayBuffer());
   const res = await fetch(url);
-  if (!res.ok || !res.body || isPage(res)) throw new Error(`${info.label} isn't installed. Run npm run models, then reload.`);
-  const total = Number(res.headers.get('content-length')) || info.bytes;
+  if (!res.ok || !res.body || isPage(res)) throw new Error(missing);
+  const total = Number(res.headers.get('content-length')) || bytesHint;
   const reader = res.body.getReader();
   const chunks: Uint8Array[] = [];
   let loaded = 0;
@@ -48,7 +62,7 @@ async function fetchModel(name: ModelName): Promise<Uint8Array> {
     if (done) break;
     chunks.push(value);
     loaded += value.length;
-    post({ type: 'download', model: name, loaded, total });
+    onProgress?.(loaded, total);
   }
   const bytes = new Uint8Array(loaded);
   let off = 0;
@@ -68,17 +82,36 @@ function isPage(res: Response): boolean {
 /** Whether a model file is on the site, without downloading it. */
 async function isAvailable(name: ModelName): Promise<boolean> {
   try {
-    const res = await fetch(`${ROOT}${MODELS[name].file}`, { method: 'HEAD' });
+    const res = await fetch(modelUrl(name), { method: 'HEAD' });
     return res.ok && !isPage(res);
   } catch {
     return false;
   }
 }
 
+/**
+ * With a separate file host, the runtime's 29 MB WebAssembly file comes from there too, kept in
+ * the same cache as the models so the app still works offline. Its small loader stays on the
+ * site (the browser only starts helper threads from the site's own files). The file sits under
+ * the runtime's version, so a newer app never loads an older runtime.
+ */
+let runtime: Promise<void> | null = null;
+function loadRuntime(): Promise<void> {
+  if (!ASSET_BASE) return Promise.resolve();
+  runtime ??= (async () => {
+    post({ type: 'status', text: 'Getting the AI runtime ready' });
+    const url = new URL(`ort/${ort.env.versions.web}/${RUNTIME_FILE}`, ASSET_BASE).href;
+    ort.env.wasm.wasmBinary = await fetchOnce(url, 29_000_000, "The AI runtime couldn't be downloaded. Check your connection and try again.");
+  })();
+  runtime.catch(() => (runtime = null));
+  return runtime;
+}
+
 function getSession(name: ModelName): Promise<ort.InferenceSession> {
   let s = sessions.get(name);
   if (!s) {
     s = (async () => {
+      await loadRuntime();
       const bytes = await fetchModel(name);
       post({ type: 'status', text: `Getting ${MODELS[name].label} ready` });
       // The face finder is tiny and runs fine on the processor everywhere.
@@ -118,14 +151,14 @@ self.onmessage = async (e: MessageEvent<ToWorker>) => {
   try {
     if (msg.type === 'init') {
       ROOT = msg.root;
-      // The runtime and its helper threads load from public/ort (see scripts/copy-ort.mjs).
+      // The runtime's loader and its helper threads load from public/ort (see scripts/copy-ort.mjs).
       ort.env.wasm.wasmPaths = `${ROOT}ort/`;
       backend = await detectBackend();
       const cache = await caches.open(CACHE);
       const cached: ModelName[] = [];
       const available: ModelName[] = [];
       for (const name of Object.keys(MODELS) as ModelName[]) {
-        if (await cache.match(`${ROOT}${MODELS[name].file}`)) cached.push(name);
+        if (await cache.match(modelUrl(name))) cached.push(name);
         if (cached.includes(name) || (await isAvailable(name))) available.push(name);
       }
       post({ type: 'ready', backend, cached, available, threads: ort.env.wasm.numThreads ?? 1 });
