@@ -16,6 +16,11 @@ echo "$headers" | grep -qi "^cross-origin-opener-policy: same-origin" || fail "C
 echo "$headers" | grep -qi "^cross-origin-embedder-policy: require-corp" || fail "Cross-Origin-Embedder-Policy header missing"
 echo "Page and headers OK"
 
+# A missing file comes back as the home page with a 200, so check these are the real thing.
+curl -sS -m 20 "$SITE/robots.txt" | grep -qi "^user-agent:" || fail "robots.txt is missing or is the home page"
+curl -sS -m 20 "$SITE/sitemap.xml" | grep -qF "<urlset" || fail "sitemap.xml is missing or is the home page"
+echo "robots.txt and sitemap.xml OK"
+
 # The worker script is the one that loads the models; make sure the live build points at BASE.
 app="$(curl -sS -m 20 "$SITE/" | grep -o 'assets/index-[A-Za-z0-9_-]*\.js' | head -1)"
 [ -n "$app" ] || fail "couldn't find the app's script in the page"
