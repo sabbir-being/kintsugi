@@ -414,7 +414,7 @@ export default function App() {
             {error && <p className="error" role="alert">{error}</p>}
             </div>
             <figure className="hero-sample">
-              <SampleCompare before="./samples/group-before.jpg" after="./samples/group-after.jpg" width={1200} height={836} alt="A badly flaked group photo" />
+              <SampleCompare before="./samples/group-before.jpg" after="./samples/group-after.jpg" width={1312} height={1200} alt="A badly flaked group photo" />
               <figcaption>A badly flaked group photo, repaired with Kintsugi. Drag the seam. Photo: public domain, Wikimedia Commons.</figcaption>
             </figure>
           </section>
